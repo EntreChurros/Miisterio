@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>RPG Misterio: El Caso de la Habitación Cerrada</title>
+    <style>
+        :root {
+            --tile-size: 40px;
+            --bg-color: #2c3e50;
+        }
+        body {
+            background-color: #1a1a1a;
+            color: white;
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            touch-action: none; /* Evita el scroll en móviles al usar el D-Pad */
+        }
+        #game-container {
+            position: relative;
+            width: calc(var(--tile-size) * 8);
+            height: calc(var(--tile-size) * 6);
+            background-color: var(--bg-color);
+            border: 4px solid #bdc3c7;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 0 20px rgba(0,0,0,0.8);
+        }
+        .tile {
+            position: absolute;
+            width: var(--tile-size);
+            height: var(--tile-size);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+        }
+        #dialog-box {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 35%;
+            background-color: rgba(0, 0, 0, 0.85);
+            border-top: 2px solid white;
+            padding: 10px;
+            box-sizing: border-box;
+            font-size: 14px;
+            display: none;
+            z-index: 10;
+        }
+        /* Virtual Gamepad UI */
+        #controls {
+            margin-top: 20px;
+            display: flex;
+            gap: 40px;
+            align-items: center;
+        }
+        .d-pad {
+            display: grid;
+            grid-template-columns: repeat(3, 50px);
+            grid-template-rows: repeat(3, 50px);
+            gap: 5px;
+        }
+        .btn {
+            background-color: #34495e;
+            border: 2px solid #7f8c8d;
+            color: white;
+            border-radius: 8px;
+            font-weight: bold;
+            font-size: 18px;
+            cursor: pointer;
+            user-select: none;
+        }
+        .btn:active { background-color: #7f8c8d; }
+        .btn-up { grid-column: 2; grid-row: 1; }
+        .btn-left { grid-column: 1; grid-row: 2; }
+        .btn-right { grid-column: 3; grid-row: 2; }
+        .btn-down { grid-column: 2; grid-row: 3; }
+        .action-pad { display: flex; gap: 15px; }
+        .btn-action {
+            width: 60px; height: 60px;
+            border-radius: 50%;
+            background-color: #c0392b;
+            border-color: #e74c3c;
+        }
+        .btn-action:active { background-color: #e74c3c; }
+    </style>
+</head>
+<body>
+
+    <h2>El Caso de la Habitación Cerrada</h2>
+    
+    <div id="game-container">
+        <div id="entities"></div>
+        <div id="dialog-box"></div>
+    </div>
+
+    <!-- UI Control System -->
+    <div id="controls">
+        <div class="d-pad">
+            <button class="btn btn-up" onmousedown="movePlayer(0, -1)" ontouchstart="movePlayer(0, -1)">W</button>
+            <button class="btn btn-left" onmousedown="movePlayer(-1, 0)" ontouchstart="movePlayer(-1, 0)">A</button>
+            <button class="btn btn-right" onmousedown="movePlayer(1, 0)" ontouchstart="movePlayer(1, 0)">D</button>
+            <button class="btn btn-down" onmousedown="movePlayer(0, 1)" ontouchstart="movePlayer(0, 1)">S</button>
+        </div>
+        <div class="action-pad">
+            <button class="btn btn-action" onmousedown="interact()" ontouchstart="interact()">ACT</button>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. GAME STATE & DATABASE ---
+        // 0: Suelo, 1: Pared (🧱), 2: Víctima (💀), 3: Sospechoso (🧍), 4: Archivero (🗄️)
+        const map = [
+            [1, 1, 1, 1, 1, 1, 1, 1],
+            [1, 0, 0, 0, 0, 4, 0, 1],
+            [1, 0, 2, 0, 0, 0, 0, 1],
+            [1, 0, 0, 0, 0, 3, 0, 1],
+            [1, 0, 0, 0, 0, 0, 0, 1],
+            [1, 1, 1, 1, 1, 1, 1, 1]
+        ];
+
+        const TILE_SIZE = 40;
+        let player = { x: 1, y: 4, facing: {x: 1, y: 0} }; // facing default: right
+        let isDialogActive = false;
+        
+        // Narrative State Variables
+        let gameState = {
+            foundWatch: false,
+            foundNote: false,
+            caseSolved: false
+        };
+
+        // --- 2. RENDER ENGINE ---
+        function render() {
+            const container = document.getElementById('entities');
+            container.innerHTML = ''; // Limpiar frame anterior
+
+            for (let y = 0; y < map.length; y++) {
+                for (let x = 0; x < map[y].length; x++) {
+                    let tile = map[y][x];
+                    let icon = '';
+                    if (tile === 1) icon = '🧱';
+                    if (tile === 2) icon = '💀';
+                    if (tile === 3) icon = '🧍';
+                    if (tile === 4) icon = '🗄️';
+
+                    if (icon) {
+                        let el = document.createElement('div');
+                        el.className = 'tile';
+                        el.style.left = (x * TILE_SIZE) + 'px';
+                        el.style.top = (y * TILE_SIZE) + 'px';
+                        el.innerText = icon;
+                        container.appendChild(el);
+                    }
+                }
+            }
+
+            // Render Player
+            let pEl = document.createElement('div');
+            pEl.className = 'tile';
+            pEl.style.left = (player.x * TILE_SIZE) + 'px';
+            pEl.style.top = (player.y * TILE_SIZE) + 'px';
+            // Cambiar icono según a dónde mire
+            if(player.facing.x === 1) pEl.innerText = '🕵️‍♂️'; // Derecha
+            else if(player.facing.x === -1) pEl.innerText = '🕵️‍♀️'; // Izquierda
+            else pEl.innerText = '🕵️'; // Arriba/Abajo
+            
+            // Indicador de hacia dónde mira (pequeño punto)
+            pEl.style.border = "1px solid rgba(255,255,255,0.2)"; 
+            container.appendChild(pEl);
+        }
+
+        // --- 3. MOVEMENT & COLLISION (Physics) ---
+        function movePlayer(dx, dy) {
+            if (isDialogActive) return; // Bloquear input de movimiento en diálogos
+
+            player.facing = { x: dx, y: dy };
+            let newX = player.x + dx;
+            let newY = player.y + dy;
+
+            // Box Collider Check (Grid limits and static objects)
+            if (newY >= 0 && newY < map.length && newX >= 0 && newX < map[0].length) {
+                if (map[newY][newX] === 0) { // Si es suelo caminable
+                    player.x = newX;
+                    player.y = newY;
+                }
+            }
+            render();
+        }
+
+        // --- 4. INTERACTION & DIALOGUE SYSTEM (Raycasting lógico) ---
+        function showDialog(text) {
+            const dialogBox = document.getElementById('dialog-box');
+            dialogBox.innerText = text;
+            dialogBox.style.display = 'block';
+            isDialogActive = true;
+        }
+
+        function closeDialog() {
+            document.getElementById('dialog-box').style.display = 'none';
+            isDialogActive = false;
+        }
+
+        function interact() {
+            if (isDialogActive) {
+                closeDialog(); // Si ya hay diálogo, usar el botón para cerrarlo
+                return;
+            }
+
+            // Calcular el "Tile" que está frente al jugador (Raycast de 1 bloque)
+            let targetX = player.x + player.facing.x;
+            let targetY = player.y + player.facing.y;
+            let targetTile = map[targetY][targetX];
+
+            // Event Handlers basados en el ID del Tile
+            if (targetTile === 2) { // Víctima
+                gameState.foundWatch = true;
+                showDialog("Sistema: Es el cuerpo de la víctima. Un olor a almendras amargas invade el aire. Su reloj se detuvo a las 3:15 AM.");
+            } 
+            else if (targetTile === 4) { // Archivero / Escritorio
+                gameState.foundNote = true;
+                showDialog("Sistema: Revisas los cajones. Encuentras un pagaré firmado por el sospechoso exigiendo dinero para las 3:00 AM.");
+            } 
+            else if (targetTile === 3) { // Sospechoso / Testigo
+                if (gameState.foundWatch && gameState.foundNote) {
+                    gameState.caseSolved = true;
+                    showDialog("Sospechoso: ¡Está bien, fui yo! ¡Me debía dinero y me ignoró! (CASO RESUELTO)");
+                } else if (gameState.foundWatch) {
+                    showDialog("Sospechoso: Yo no sé nada. Estuve durmiendo toda la noche. ¿Su reloj se detuvo? Qué lástima.");
+                } else if (gameState.foundNote) {
+                    showDialog("Sospechoso: ¿Esa nota? Eh, es vieja. No significa nada.");
+                } else {
+                    showDialog("Sospechoso: Soy inocente, detective. Ni siquiera conocía a ese sujeto.");
+                }
+            } else if (targetTile === 1) {
+                showDialog("Sistema: Solo es una pared fría. El asesino no escapó por aquí.");
+            }
+        }
+
+        // Keyboard Event Listeners (Fallbacks para PC)
+        document.addEventListener('keydown', (e) => {
+            switch(e.key) {
+                case 'w': case 'ArrowUp': movePlayer(0, -1); break;
+                case 's': case 'ArrowDown': movePlayer(0, 1); break;
+                case 'a': case 'ArrowLeft': movePlayer(-1, 0); break;
+                case 'd': case 'ArrowRight': movePlayer(1, 0); break;
+                case ' ': case 'Enter': interact(); break; // Space/Enter = Acción
+            }
+        });
+
+        // Init Game
+        render();
+    </script>
+</body>
+</html>
